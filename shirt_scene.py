@@ -444,8 +444,8 @@ def fabric_height(nt):
         dd = math_node(nt, "ABSOLUTE", math_node(nt, "SUBTRACT", d, c, (-1400, y)), None, (-1250, y))
         return smooth_range(nt, dd, 0.0, w, 1.0, 0.0, (-1100, y))
 
-    g1 = groove(d_edge, BAND_W - 0.003, 0.0008, -1000)          # Doppelnadel-Steppnaht
-    g2 = groove(d_edge, BAND_W + 0.0034, 0.0008, -1100)
+    g1 = groove(d_edge, BAND_W - 0.003, 0.0012, -1000)          # Doppelnadel-Steppnaht
+    g2 = groove(d_edge, BAND_W + 0.0034, 0.0012, -1100)
     band = smooth_range(nt, d_edge, BAND_W * 0.9, BAND_W * 1.05, 1.0, 0.0, (-1100, -1250))
     ridge = smooth_range(nt, d_seam, 0.0, 0.007, 1.0, 0.0, (-1100, -1400))
     seam_line = smooth_range(nt, d_seam, 0.0, 0.0009, 1.0, 0.0, (-1100, -1550))
@@ -464,7 +464,21 @@ def fabric_height(nt):
     h = math_node(nt, "SUBTRACT", h, math_node(nt, "MULTIPLY", math_node(nt, "ADD", g1, g2, (-950, -1050)), 1.0, (-900, -1050)), (-700, -1200))
     h = math_node(nt, "SUBTRACT", h, math_node(nt, "MULTIPLY", seam_line, 0.8, (-900, -1550)), (-600, -1300))
     rib_h = math_node(nt, "MULTIPLY", math_node(nt, "MULTIPLY", rib.outputs["Fac"], neck_band, (-1000, -1750)), 0.5, (-900, -1750))
-    return math_node(nt, "ADD", h, rib_h, (-500, -1400))
+    h = math_node(nt, "ADD", h, rib_h, (-500, -1400))
+    # leichte Unebenheit im Zentimeterbereich + feine Faserunruhe -> nicht glattgebuegelt
+    lump = nt.nodes.new("ShaderNodeTexNoise")
+    lump.location = (-1350, -2050)
+    lump.inputs["Scale"].default_value = 11.0      # ~2-3 cm
+    lump.inputs["Detail"].default_value = 6.0
+    lump.inputs["Roughness"].default_value = 0.6
+    nt.links.new(uv.outputs["UV"], lump.inputs["Vector"])
+    fuzz = nt.nodes.new("ShaderNodeTexNoise")
+    fuzz.location = (-1350, -2300)
+    fuzz.inputs["Scale"].default_value = 260.0     # ~1 mm
+    fuzz.inputs["Detail"].default_value = 2.0
+    nt.links.new(uv.outputs["UV"], fuzz.inputs["Vector"])
+    h = math_node(nt, "ADD", h, math_node(nt, "MULTIPLY", lump.outputs["Fac"], 0.9, (-900, -2050)), (-400, -1500))
+    return math_node(nt, "ADD", h, math_node(nt, "MULTIPLY", fuzz.outputs["Fac"], 0.25, (-900, -2300)), (-300, -1600))
 
 
 def make_shirt_materials():
@@ -481,29 +495,36 @@ def make_shirt_materials():
         t_rough = jersey_image(nt, "rough", (-1300, -500), uvf.outputs["UV"])
         t_diff = jersey_image(nt, "diff", (-1300, 300), uvf.outputs["UV"], non_color=False)
         nmap = node(nt, "ShaderNodeNormalMap", (-900, -200), uv_map="Fabric")
-        nmap.inputs["Strength"].default_value = 0.9
+        nmap.inputs["Strength"].default_value = 1.0
         nt.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
         height = fabric_height(nt)
         bump = node(nt, "ShaderNodeBump", (-300, -400))
         bump.inputs["Strength"].default_value = 1.0
-        bump.inputs["Distance"].default_value = 0.0005
+        bump.inputs["Distance"].default_value = 0.0007
         nt.links.new(height, bump.inputs["Height"])
         nt.links.new(nmap.outputs["Normal"], bump.inputs["Normal"])
 
         base = node(nt, "ShaderNodeBsdfPrincipled", (100, 200))
-        set_in(base, "Sheen Weight", 0.6)
-        set_in(base, "Sheen Roughness", 0.4)
-        set_in(base, "Sheen Tint", (0.72, 0.72, 0.75, 1.0))
-        set_in(base, "Specular IOR Level", 0.3)
+        set_in(base, "Sheen Weight", 0.7)          # samtiger Faserschimmer an flachen Winkeln
+        set_in(base, "Sheen Roughness", 0.55)
+        set_in(base, "Sheen Tint", (0.45, 0.45, 0.48, 1.0))
+        set_in(base, "Specular IOR Level", 0.12)   # Baumwolle streut, kaum Spiegelung
         # tiefes, neutrales Schwarz mit der Garnstruktur des Scans
         bw = node(nt, "ShaderNodeRGBToBW", (-1000, 300))
         nt.links.new(t_diff.outputs["Color"], bw.inputs["Color"])
-        lum = smooth_range(nt, bw.outputs["Val"], 0.35, 0.75, 0.008, 0.016, (-800, 300))
+        lum = smooth_range(nt, bw.outputs["Val"], 0.35, 0.75, 0.009, 0.018, (-800, 300))
+        # leicht fleckige Faerbung wie bei gefaerbter Baumwolle
+        mott = node(nt, "ShaderNodeTexNoise", (-1000, 450))
+        mott.inputs["Scale"].default_value = 2.5
+        mott.inputs["Detail"].default_value = 4.0
+        nt.links.new(uvf.outputs["UV"], mott.inputs["Vector"])
+        mfac = smooth_range(nt, mott.outputs["Fac"], 0.3, 0.7, 0.88, 1.12, (-800, 450))
+        lum = math_node(nt, "MULTIPLY", lum, mfac, (-700, 380))
         comb = node(nt, "ShaderNodeCombineColor", (-600, 300))
         for ch in ("Red", "Green", "Blue"):
             nt.links.new(lum, comb.inputs[ch])
         nt.links.new(comb.outputs["Color"], base.inputs["Base Color"])
-        rough = smooth_range(nt, t_rough.outputs["Color"], 0.5, 1.0, 0.72, 0.95, (-800, -500))
+        rough = smooth_range(nt, t_rough.outputs["Color"], 0.5, 1.0, 0.86, 1.0, (-800, -500))
         nt.links.new(rough, base.inputs["Roughness"])
         nt.links.new(bump.outputs["Normal"], base.inputs["Normal"])
         if not with_print:
@@ -516,26 +537,28 @@ def make_shirt_materials():
             nt.links.new(uvp.outputs["UV"], tex.inputs["Vector"])
             # Druckfarbe: Plastisol, fuellt das Gewebe teilweise, leicht erhaben
             nweak = node(nt, "ShaderNodeNormalMap", (-900, 600), uv_map="Fabric")
-            nweak.inputs["Strength"].default_value = 0.35
+            nweak.inputs["Strength"].default_value = 0.7
             nt.links.new(t_nor.outputs["Color"], nweak.inputs["Color"])
-            ink_h = math_node(nt, "ADD", height, math_node(nt, "MULTIPLY", tex.outputs["Alpha"], 0.5, (-700, 700)), (-500, 700))
+            ink_h = math_node(nt, "ADD", height, math_node(nt, "MULTIPLY", tex.outputs["Alpha"], 0.2, (-700, 700)), (-500, 700))
             ibump = node(nt, "ShaderNodeBump", (-300, 700))
             ibump.inputs["Distance"].default_value = 0.0003
             nt.links.new(ink_h, ibump.inputs["Height"])
             nt.links.new(nweak.outputs["Normal"], ibump.inputs["Normal"])
             ink = node(nt, "ShaderNodeBsdfPrincipled", (100, 800))
-            set_in(ink, "Roughness", 0.55)
-            set_in(ink, "Specular IOR Level", 0.4)
-            set_in(ink, "Sheen Weight", 0.1)
+            set_in(ink, "Roughness", 0.88)
+            set_in(ink, "Specular IOR Level", 0.15)
+            set_in(ink, "Sheen Weight", 0.4)
             cc = node(nt, "ShaderNodeMix", (-200, 900), data_type="RGBA", blend_type="MULTIPLY")
             cc.inputs["Factor"].default_value = 1.0
             nt.links.new(tex.outputs["Color"], cc.inputs["A"])
             nt.links.new(t_diff.outputs["Color"], cc.inputs["B"])
-            ink_col = smooth_range(nt, cc.outputs["Result"], 0.0, 1.0, 0.0, 1.25, (-50, 900))
+            ink_col = smooth_range(nt, cc.outputs["Result"], 0.0, 1.0, 0.0, 1.05, (-50, 900))
             nt.links.new(ink_col, ink.inputs["Base Color"])
             nt.links.new(ibump.outputs["Normal"], ink.inputs["Normal"])
             mixs = node(nt, "ShaderNodeMixShader", (600, 300))
-            nt.links.new(tex.outputs["Alpha"], mixs.inputs["Fac"])
+            # Deckkraft folgt der Maschenstruktur: Druck sitzt im Stoff, nicht als Folie darauf
+            cover = smooth_range(nt, bw.outputs["Val"], 0.35, 0.75, 0.78, 1.0, (300, 500))
+            nt.links.new(math_node(nt, "MULTIPLY", tex.outputs["Alpha"], cover, (450, 450)), mixs.inputs["Fac"])
             nt.links.new(base.outputs["BSDF"], mixs.inputs[1])
             nt.links.new(ink.outputs["BSDF"], mixs.inputs[2])
             nt.links.new(mixs.outputs["Shader"], outn.inputs["Surface"])
@@ -950,7 +973,7 @@ def post_still(path):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["build", "render", "encode"])
+    ap.add_argument("stage", choices=["build", "materials", "render", "encode"])
     ap.add_argument("--engine", default="cycles", choices=["cycles", "eevee"])
     ap.add_argument("--frame", type=int, default=0)
     ap.add_argument("--start", type=int, default=0)
@@ -963,6 +986,17 @@ def main():
     a = ap.parse_args(argv)
     if a.stage == "build":
         build()
+    elif a.stage == "materials":
+        ensure_jersey()
+        sh = bpy.data.objects["Shirt"]
+        old = list(sh.data.materials)
+        sh.data.materials.clear()
+        for m in make_shirt_materials():
+            sh.data.materials.append(m)
+        for m in old:
+            bpy.data.materials.remove(m)
+        bpy.ops.wm.save_mainfile()
+        print("[materials] neu aufgebaut")
     elif a.stage == "render":
         render(a)
     else:
