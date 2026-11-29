@@ -746,7 +746,8 @@ def render(args):
 
 def encode(frames_dir, tag):
     out = os.path.join(OUT, f"vvs-club-shirt_{tag}.mp4")
-    vf = "noise=c0s=6:c0f=t+u,format=yuv420p" if tag != "preview" else "format=yuv420p"
+    even = "scale=trunc(iw/2)*2:trunc(ih/2)*2"          # H.264/yuv420p braucht gerade Masse
+    vf = f"{even},noise=c0s=6:c0f=t+u,format=yuv420p" if tag != "preview" else f"{even},format=yuv420p"
     cmd = ["ffmpeg", "-y", "-framerate", str(FPS), "-start_number", str(F_START),
            "-i", os.path.join(frames_dir, "f_%04d.png"),
            "-frames:v", str(F_END - F_START + 1), "-vf", vf,
