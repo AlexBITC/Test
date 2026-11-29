@@ -36,7 +36,7 @@ SETTLE = 60                      # Vorlauf, damit der Stoff zur Ruhe kommt
 F_START, F_END = SETTLE + 1, SETTLE + 8 * FPS   # 61..300 = 240 Frames = 8 s
 
 # Schnitt (Meter). Z=0 Saum, X nach rechts, Kamera bei -Y schaut auf den Ruecken.
-H = 0.013                        # Kantenlaenge Simulationsnetz
+H = 0.009                        # Kantenlaenge Simulationsnetz (feiner -> mehr Faltenwurf)
 HALF_W = 0.30                    # Brustbreite 60 cm (oversized)
 HPS = (0.10, 0.762)              # hoechster Schulterpunkt
 SHOULDER = (0.33, 0.750)         # tiefe Schulternaht (drop shoulder)
@@ -47,6 +47,9 @@ SLEEVE_TOP_LEN = 0.23
 CUFF_W = 0.18
 BULGE = 0.012                    # Abstand Vorder-/Rueckenteil in der Mitte
 
+JERSEY_DIR = os.path.join(ROOT, "assets", "textures", "cotton_jersey")  # Poly Haven, CC0
+JERSEY_TILE = 0.2636             # Kantenlaenge des Scans in Metern
+BAND_W = 0.022                   # umgenaehter Saum / Bündchen / Kragenrippe
 PRINT_W = 0.40                   # Druckbreite 40 cm
 PRINT_TOP_BELOW_NECK = 0.135
 
@@ -112,18 +115,18 @@ def outline_segments():
         return pts
 
     segs = [
-        ("open", [(-HALF_W, 0.0), (HALF_W, 0.0)]),                 # Saum
-        ("seam", [(HALF_W, 0.0), ARMPIT]),                          # Seitennaht
-        ("seam", [ARMPIT, c2]),                                     # Aermel unten
-        ("open", [c2, c1]),                                         # Aermelbuendchen
-        ("seam", [c1, SHOULDER]),                                   # Aermel oben
-        ("seam", [SHOULDER, HPS]),                                  # Schulter
-        ("open", neck(HPS[0], -HPS[0])),                            # Halsausschnitt
-        ("seam", mirror([HPS, SHOULDER])),
-        ("seam", mirror([SHOULDER, c1])),
-        ("open", mirror([c1, c2])),
-        ("seam", mirror([c2, ARMPIT])),
-        ("seam", mirror([ARMPIT, (HALF_W, 0.0)])),
+        ("open", [(-HALF_W, 0.0), (HALF_W, 0.0)], "hem"),          # Saum
+        ("seam", [(HALF_W, 0.0), ARMPIT], "side"),                  # Seitennaht
+        ("seam", [ARMPIT, c2], "sleeve"),                           # Aermel unten
+        ("open", [c2, c1], "cuff"),                                 # Aermelbuendchen
+        ("seam", [c1, SHOULDER], "sleeve"),                         # Aermel oben
+        ("seam", [SHOULDER, HPS], "shoulder"),                      # Schulter
+        ("open", neck(HPS[0], -HPS[0]), "neck"),                    # Halsausschnitt
+        ("seam", mirror([HPS, SHOULDER]), "shoulder"),
+        ("seam", mirror([SHOULDER, c1]), "sleeve"),
+        ("open", mirror([c1, c2]), "cuff"),
+        ("seam", mirror([c2, ARMPIT]), "sleeve"),
+        ("seam", mirror([ARMPIT, (HALF_W, 0.0)]), "side"),
     ]
     return segs
 
@@ -132,7 +135,7 @@ def resample(segs, h):
     """Konturpunkte im Abstand ~h. Liefert Punkte, Flag 'liegt auf Naht', Naht-Strecken."""
     pts, on_seam = [], []
     seam_lines = []
-    for kind, poly in segs:
+    for kind, poly, _name in segs:
         if kind == "seam":
             seam_lines += [(poly[i], poly[i + 1]) for i in range(len(poly) - 1)]
         # Polylinie gleichmaessig abtasten
@@ -152,7 +155,7 @@ def resample(segs, h):
             on_seam.append(kind == "seam")
     # Eckpunkte: Punkt k ist Start von Abschnitt j und Ende von Abschnitt j-1
     starts, idx = [], 0
-    for kind, poly in segs:
+    for kind, poly, _name in segs:
         lens = sum(math.dist(poly[i], poly[i + 1]) for i in range(len(poly) - 1))
         starts.append(idx)
         idx += max(1, round(lens / h))
@@ -226,15 +229,40 @@ def build_shirt_mesh():
     def seam_dist(p):
         return min(seg_dist(p, a, b) for a, b in seam_lines)
 
+    open_lines = {"neck": [], "edge": []}
+    for kind, pl, name in segs:
+        if kind == "open":
+            ls = [(pl[i], pl[i + 1]) for i in range(len(pl) - 1)]
+            open_lines["edge"] += ls
+            if name == "neck":
+                open_lines["neck"] += ls
+
+    def crease(x, z):
+        """Faltkanten vom Zusammenlegen (Ruheform -> der Stoff 'erinnert' sich)."""
+        a = 0.0035
+        c = a * math.exp(-((abs(x) - 0.165) / 0.008) ** 2) * (1.0 if z < 0.70 else 0.0)
+        c -= 0.8 * a * math.exp(-((z - 0.37) / 0.008) ** 2) * (1.0 if abs(x) < 0.30 else 0.0)
+        return c
+
     bm = bmesh.new()
     back, front = [], []
+    attrs = []        # je erzeugtem Vertex: (d_seam, d_edge, d_neck)
     for i, v in enumerate(out_v):
         p = (v.x, v.y)
         shared = bidx[i] is not None and on_seam[bidx[i]]
-        f = 0.0 if shared else smoothstep(0.0, 0.06, seam_dist(p))
-        vb = bm.verts.new((p[0], -BULGE * f, p[1]))
+        ds = seam_dist(p)
+        de = min(seg_dist(p, a, b) for a, b in open_lines["edge"])
+        dn = min(seg_dist(p, a, b) for a, b in open_lines["neck"])
+        f = 0.0 if shared else smoothstep(0.0, 0.06, ds)
+        cr = crease(*p)
+        vb = bm.verts.new((p[0], -BULGE * f + cr, p[1]))
         back.append(vb)
-        front.append(vb if shared else bm.verts.new((p[0], BULGE * f, p[1])))
+        attrs.append((ds, de, dn))
+        if shared:
+            front.append(vb)
+        else:
+            front.append(bm.verts.new((p[0], BULGE * f + cr, p[1])))
+            attrs.append((ds, de, dn))
     bm.verts.ensure_lookup_table()
 
     for fidx in out_f:
@@ -257,12 +285,16 @@ def build_shirt_mesh():
         for loop in face.loops:
             co = loop.vert.co
             loop[uv_print].uv = ((co.x - x0) / PRINT_W, (co.z - z0) / ph) if face.material_index == 0 else (-1.0, -1.0)
-            loop[uv_fab].uv = (co.x * 10.0, co.z * 10.0)
+            loop[uv_fab].uv = (co.x / JERSEY_TILE, co.z / JERSEY_TILE)
 
     me = bpy.data.meshes.new("Shirt")
     bm.to_mesh(me)
     bm.free()
     me.uv_layers["Print"].active_render = True
+    # Ruheform-Abstaende fuer Shader (Naehte, Saum, Kragenrippe); Cloth verformt nur, Attribute bleiben
+    for k, name in enumerate(("d_seam", "d_edge", "d_neck")):
+        at = me.attributes.new(name, "FLOAT", "POINT")
+        at.data.foreach_set("value", [a[k] for a in attrs])
     for poly_ in me.polygons:
         poly_.use_smooth = True
 
@@ -277,8 +309,15 @@ def build_shirt_mesh():
             dx = abs(x - sx)
             if dx < 0.012 and z > z_top_at(x) - 0.030:
                 vg.add([v.index], 1.0, "REPLACE")
+    # Umgenaehte Kanten: doppelter Stoff -> steifer und dicker
+    band = ob.vertex_groups.new(name="band")
+    d_edge = me.attributes["d_edge"].data
+    for v in me.vertices:
+        w = 1.0 - smoothstep(BAND_W * 0.8, BAND_W * 1.25, d_edge[v.index].value)
+        if w > 0:
+            band.add([v.index], w, "REPLACE")
     print(f"[shirt] {len(me.vertices)} Vertices, {len(me.polygons)} Faces, "
-          f"pinned {sum(1 for v in me.vertices if v.groups)}")
+          f"pinned {sum(1 for v in me.vertices if any(g.group == vg.index for g in v.groups))}")
     return ob
 
 
@@ -302,7 +341,9 @@ def setup_cloth(ob):
     s.tension_stiffness = 30
     s.compression_stiffness = 30
     s.shear_stiffness = 12
-    s.bending_stiffness = 2.5
+    s.bending_stiffness = 1.4
+    s.vertex_group_bending = "band"
+    s.bending_stiffness_max = 8.0
     s.tension_damping = 8
     s.compression_damping = 8
     s.shear_damping = 8
@@ -324,7 +365,9 @@ def setup_cloth(ob):
     sub.levels = 1
     sub.render_levels = 2
     sol = ob.modifiers.new("Solidify", "SOLIDIFY")
-    sol.thickness = 0.0018
+    sol.thickness = 0.0034
+    sol.vertex_group = "band"
+    sol.thickness_vertex_group = 0.53   # ausserhalb der Kanten 1.8 mm
     sol.offset = 0.0
     sol.material_offset = 2
     sol.material_offset_rim = 2
@@ -345,41 +388,83 @@ def set_in(n, name, val):
         n.inputs[name].default_value = val
 
 
-def fabric_bump(nt, uvnode, x):
-    """Feine Jersey-Struktur + leichte Unruhe; folgt dem Stoff ueber UV."""
-    wave = node(nt, "ShaderNodeTexWave", (x, -300), wave_type="BANDS", bands_direction="X")
-    set_in(wave, "Scale", 70.0)        # UV in dm -> ~1.4 mm Rippen
-    set_in(wave, "Distortion", 1.5)
-    set_in(wave, "Detail", 1.0)
-    nz = node(nt, "ShaderNodeTexNoise", (x, -520))
-    set_in(nz, "Scale", 60.0)
-    set_in(nz, "Detail", 4.0)
-    mix = node(nt, "ShaderNodeMix", (x + 200, -400), data_type="FLOAT")
-    mix.inputs["Factor"].default_value = 0.4
-    nt.links.new(wave.outputs["Fac"], mix.inputs["A"])
-    nt.links.new(nz.outputs["Fac"], mix.inputs["B"])
-    nt.links.new(uvnode.outputs["UV"], wave.inputs["Vector"])
-    nt.links.new(uvnode.outputs["UV"], nz.inputs["Vector"])
-    bump = node(nt, "ShaderNodeBump", (x + 400, -400))
-    bump.inputs["Strength"].default_value = 0.12
-    bump.inputs["Distance"].default_value = 0.0004
-    nt.links.new(mix.outputs["Result"], bump.inputs["Height"])
-    # grossflaechige Farbvariation (gewaschener Look)
-    var = node(nt, "ShaderNodeTexNoise", (x, -760))
-    set_in(var, "Scale", 1.2)
-    set_in(var, "Detail", 3.0)
-    nt.links.new(uvnode.outputs["UV"], var.inputs["Vector"])
-    return bump, var
+def math_node(nt, op, a, b=None, loc=(0, 0), clamp=False):
+    n = nt.nodes.new("ShaderNodeMath")
+    n.operation = op
+    n.location = loc
+    n.use_clamp = clamp
+    for i, v in enumerate((a, b)):
+        if v is None:
+            continue
+        if isinstance(v, (int, float)):
+            n.inputs[i].default_value = v
+        else:
+            nt.links.new(v, n.inputs[i])
+    return n.outputs[0]
 
 
-def fabric_bsdf(nt, x, y):
-    b = node(nt, "ShaderNodeBsdfPrincipled", (x, y))
-    set_in(b, "Roughness", 0.88)
-    set_in(b, "Sheen Weight", 0.55)
-    set_in(b, "Sheen Roughness", 0.45)
-    set_in(b, "Sheen Tint", (0.75, 0.75, 0.78, 1.0))
-    set_in(b, "Specular IOR Level", 0.25)
-    return b
+def smooth_range(nt, src, f0, f1, t0, t1, loc=(0, 0)):
+    n = nt.nodes.new("ShaderNodeMapRange")
+    n.location = loc
+    n.interpolation_type = "SMOOTHSTEP"
+    n.clamp = True
+    nt.links.new(src, n.inputs["Value"])
+    n.inputs["From Min"].default_value = f0
+    n.inputs["From Max"].default_value = f1
+    n.inputs["To Min"].default_value = t0
+    n.inputs["To Max"].default_value = t1
+    return n.outputs["Result"]
+
+
+def attr(nt, name, loc):
+    n = nt.nodes.new("ShaderNodeAttribute")
+    n.attribute_type = "GEOMETRY"
+    n.attribute_name = name
+    n.location = loc
+    return n.outputs["Fac"]
+
+
+def jersey_image(nt, kind, loc, uv, non_color=True):
+    t = nt.nodes.new("ShaderNodeTexImage")
+    t.location = loc
+    t.image = bpy.data.images.load(os.path.join(JERSEY_DIR, f"cotton_jersey_{kind}_2k.png"), check_existing=True)
+    if non_color:
+        t.image.colorspace_settings.name = "Non-Color"
+    nt.links.new(uv, t.inputs["Vector"])
+    return t
+
+
+def fabric_height(nt):
+    """Hoehenfeld aus Ruheform-Abstaenden: Steppnaehte, Saumkante, Naehte, Kragenrippe."""
+    d_seam = attr(nt, "d_seam", (-1600, -900))
+    d_edge = attr(nt, "d_edge", (-1600, -1050))
+    d_neck = attr(nt, "d_neck", (-1600, -1200))
+
+    def groove(d, c, w, y):
+        dd = math_node(nt, "ABSOLUTE", math_node(nt, "SUBTRACT", d, c, (-1400, y)), None, (-1250, y))
+        return smooth_range(nt, dd, 0.0, w, 1.0, 0.0, (-1100, y))
+
+    g1 = groove(d_edge, BAND_W - 0.003, 0.0008, -1000)          # Doppelnadel-Steppnaht
+    g2 = groove(d_edge, BAND_W + 0.0034, 0.0008, -1100)
+    band = smooth_range(nt, d_edge, BAND_W * 0.9, BAND_W * 1.05, 1.0, 0.0, (-1100, -1250))
+    ridge = smooth_range(nt, d_seam, 0.0, 0.007, 1.0, 0.0, (-1100, -1400))
+    seam_line = smooth_range(nt, d_seam, 0.0, 0.0009, 1.0, 0.0, (-1100, -1550))
+    neck_band = smooth_range(nt, d_neck, 0.0165, 0.0185, 1.0, 0.0, (-1100, -1700))
+    uv = nt.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "Fabric"
+    uv.location = (-1600, -1800)
+    rib = nt.nodes.new("ShaderNodeTexWave")
+    rib.location = (-1350, -1800)
+    rib.wave_type = "BANDS"
+    rib.bands_direction = "X"
+    rib.inputs["Scale"].default_value = 83.0    # ~2 mm Rippen (1x1-Rib)
+    nt.links.new(uv.outputs["UV"], rib.inputs["Vector"])
+    h = math_node(nt, "MULTIPLY", band, 0.35, (-900, -1250))
+    h = math_node(nt, "ADD", h, math_node(nt, "MULTIPLY", ridge, 0.6, (-900, -1400)), (-800, -1300))
+    h = math_node(nt, "SUBTRACT", h, math_node(nt, "MULTIPLY", math_node(nt, "ADD", g1, g2, (-950, -1050)), 1.0, (-900, -1050)), (-700, -1200))
+    h = math_node(nt, "SUBTRACT", h, math_node(nt, "MULTIPLY", seam_line, 0.8, (-900, -1550)), (-600, -1300))
+    rib_h = math_node(nt, "MULTIPLY", math_node(nt, "MULTIPLY", rib.outputs["Fac"], neck_band, (-1000, -1750)), 0.5, (-900, -1750))
+    return math_node(nt, "ADD", h, rib_h, (-500, -1400))
 
 
 def make_shirt_materials():
@@ -391,42 +476,64 @@ def make_shirt_materials():
         nt = m.node_tree
         nt.nodes.clear()
         outn = node(nt, "ShaderNodeOutputMaterial", (900, 0))
-        uvf = node(nt, "ShaderNodeUVMap", (-900, -400), uv_map="Fabric")
-        bump, var = fabric_bump(nt, uvf, -700)
-        base = fabric_bsdf(nt, 100, 200)
-        # Schwarz mit minimaler Variation
-        ramp = node(nt, "ShaderNodeMapRange", (-300, 300))
-        nt.links.new(var.outputs["Fac"], ramp.inputs["Value"])
-        ramp.inputs["To Min"].default_value = 0.013
-        ramp.inputs["To Max"].default_value = 0.022
-        comb = node(nt, "ShaderNodeCombineColor", (-100, 300))
-        nt.links.new(ramp.outputs["Result"], comb.inputs["Red"])
-        nt.links.new(ramp.outputs["Result"], comb.inputs["Green"])
-        nt.links.new(ramp.outputs["Result"], comb.inputs["Blue"])
+        uvf = node(nt, "ShaderNodeUVMap", (-1600, 0), uv_map="Fabric")
+        t_nor = jersey_image(nt, "nor_gl", (-1300, -200), uvf.outputs["UV"])
+        t_rough = jersey_image(nt, "rough", (-1300, -500), uvf.outputs["UV"])
+        t_diff = jersey_image(nt, "diff", (-1300, 300), uvf.outputs["UV"], non_color=False)
+        nmap = node(nt, "ShaderNodeNormalMap", (-900, -200), uv_map="Fabric")
+        nmap.inputs["Strength"].default_value = 0.9
+        nt.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
+        height = fabric_height(nt)
+        bump = node(nt, "ShaderNodeBump", (-300, -400))
+        bump.inputs["Strength"].default_value = 1.0
+        bump.inputs["Distance"].default_value = 0.0005
+        nt.links.new(height, bump.inputs["Height"])
+        nt.links.new(nmap.outputs["Normal"], bump.inputs["Normal"])
+
+        base = node(nt, "ShaderNodeBsdfPrincipled", (100, 200))
+        set_in(base, "Sheen Weight", 0.6)
+        set_in(base, "Sheen Roughness", 0.4)
+        set_in(base, "Sheen Tint", (0.72, 0.72, 0.75, 1.0))
+        set_in(base, "Specular IOR Level", 0.3)
+        # tiefes, neutrales Schwarz mit der Garnstruktur des Scans
+        bw = node(nt, "ShaderNodeRGBToBW", (-1000, 300))
+        nt.links.new(t_diff.outputs["Color"], bw.inputs["Color"])
+        lum = smooth_range(nt, bw.outputs["Val"], 0.35, 0.75, 0.008, 0.016, (-800, 300))
+        comb = node(nt, "ShaderNodeCombineColor", (-600, 300))
+        for ch in ("Red", "Green", "Blue"):
+            nt.links.new(lum, comb.inputs[ch])
         nt.links.new(comb.outputs["Color"], base.inputs["Base Color"])
+        rough = smooth_range(nt, t_rough.outputs["Color"], 0.5, 1.0, 0.72, 0.95, (-800, -500))
+        nt.links.new(rough, base.inputs["Roughness"])
         nt.links.new(bump.outputs["Normal"], base.inputs["Normal"])
         if not with_print:
             nt.links.new(base.outputs["BSDF"], outn.inputs["Surface"])
         else:
-            uvp = node(nt, "ShaderNodeUVMap", (-900, 600), uv_map="Print")
-            tex = node(nt, "ShaderNodeTexImage", (-650, 650), extension="CLIP", interpolation="Cubic")
+            uvp = node(nt, "ShaderNodeUVMap", (-1600, 800), uv_map="Print")
+            tex = node(nt, "ShaderNodeTexImage", (-1300, 800), extension="CLIP", interpolation="Cubic")
             tex.image = bpy.data.images.load(PRINT_PNG, check_existing=True)
             tex.image.alpha_mode = "STRAIGHT"
             nt.links.new(uvp.outputs["UV"], tex.inputs["Vector"])
-            ink = node(nt, "ShaderNodeBsdfPrincipled", (100, 700))
-            set_in(ink, "Roughness", 0.62)
-            set_in(ink, "Specular IOR Level", 0.35)
-            set_in(ink, "Sheen Weight", 0.15)
-            # Druckfarbe leicht vom Stoff durchbrochen
-            mul = node(nt, "ShaderNodeMix", (-200, 750), data_type="RGBA", blend_type="MULTIPLY")
-            mul.inputs["Factor"].default_value = 0.18
-            nt.links.new(tex.outputs["Color"], mul.inputs["A"])
-            nt.links.new(var.outputs["Color"], mul.inputs["B"])
-            cc = node(nt, "ShaderNodeBrightContrast", (-20, 750))
-            cc.inputs["Bright"].default_value = -0.08
-            nt.links.new(mul.outputs["Result"], cc.inputs["Color"])
-            nt.links.new(cc.outputs["Color"], ink.inputs["Base Color"])
-            nt.links.new(bump.outputs["Normal"], ink.inputs["Normal"])
+            # Druckfarbe: Plastisol, fuellt das Gewebe teilweise, leicht erhaben
+            nweak = node(nt, "ShaderNodeNormalMap", (-900, 600), uv_map="Fabric")
+            nweak.inputs["Strength"].default_value = 0.35
+            nt.links.new(t_nor.outputs["Color"], nweak.inputs["Color"])
+            ink_h = math_node(nt, "ADD", height, math_node(nt, "MULTIPLY", tex.outputs["Alpha"], 0.5, (-700, 700)), (-500, 700))
+            ibump = node(nt, "ShaderNodeBump", (-300, 700))
+            ibump.inputs["Distance"].default_value = 0.0003
+            nt.links.new(ink_h, ibump.inputs["Height"])
+            nt.links.new(nweak.outputs["Normal"], ibump.inputs["Normal"])
+            ink = node(nt, "ShaderNodeBsdfPrincipled", (100, 800))
+            set_in(ink, "Roughness", 0.55)
+            set_in(ink, "Specular IOR Level", 0.4)
+            set_in(ink, "Sheen Weight", 0.1)
+            cc = node(nt, "ShaderNodeMix", (-200, 900), data_type="RGBA", blend_type="MULTIPLY")
+            cc.inputs["Factor"].default_value = 1.0
+            nt.links.new(tex.outputs["Color"], cc.inputs["A"])
+            nt.links.new(t_diff.outputs["Color"], cc.inputs["B"])
+            ink_col = smooth_range(nt, cc.outputs["Result"], 0.0, 1.0, 0.0, 1.25, (-50, 900))
+            nt.links.new(ink_col, ink.inputs["Base Color"])
+            nt.links.new(ibump.outputs["Normal"], ink.inputs["Normal"])
             mixs = node(nt, "ShaderNodeMixShader", (600, 300))
             nt.links.new(tex.outputs["Alpha"], mixs.inputs["Fac"])
             nt.links.new(base.outputs["BSDF"], mixs.inputs[1])
@@ -463,20 +570,31 @@ def simple_mat(name, color, rough, metallic=0.0, wood=False):
 
 
 # ----------------------------------------------------------------- props
+def line_z(x):
+    return LINE_Z + 0.0075 * x * x
+
+
 def add_rope():
+    """Dreischaeftig gedrehtes Baumwollseil, ~5 mm."""
     cu = bpy.data.curves.new("Line", "CURVE")
     cu.dimensions = "3D"
-    cu.bevel_depth = 0.0024
-    cu.bevel_resolution = 4
-    sp = cu.splines.new("POLY")
-    n = 61
-    sp.points.add(n - 1)
-    for i in range(n):
-        x = -4.0 + 8.0 * i / (n - 1)
-        sp.points[i].co = (x, 0.0, LINE_Z + 0.0075 * x * x, 1.0)
+    cu.bevel_depth = 0.00135
+    cu.bevel_resolution = 3
+    r_helix, pitch, x0, x1 = 0.00118, 0.0105, -4.0, 4.0
+    steps_per_turn = 10
+    n = int((x1 - x0) / pitch * steps_per_turn)
+    for k in range(3):
+        sp = cu.splines.new("POLY")
+        sp.points.add(n - 1)
+        for i in range(n):
+            x = x0 + (x1 - x0) * i / (n - 1)
+            a = 2 * math.pi * (x - x0) / pitch + k * 2 * math.pi / 3
+            sp.points[i].co = (x, r_helix * math.cos(a), line_z(x) + r_helix * math.sin(a), 1.0)
     ob = bpy.data.objects.new("Line", cu)
     bpy.context.scene.collection.objects.link(ob)
-    ob.data.materials.append(simple_mat("Rope", (0.55, 0.52, 0.46), 0.9))
+    m = simple_mat("Rope", (0.62, 0.58, 0.50), 0.92)
+    set_in(m.node_tree.nodes["Principled BSDF"], "Sheen Weight", 0.5)
+    ob.data.materials.append(m)
     return ob
 
 
@@ -495,24 +613,43 @@ def rounded_box(name, size, loc, mat, bevel=0.0012):
     return ob
 
 
+def add_coil(name, center, mat, radius=0.0036, wire=0.00055, length=0.0118, turns=5.5):
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = wire
+    cu.bevel_resolution = 3
+    sp = cu.splines.new("POLY")
+    n = int(turns * 24)
+    sp.points.add(n - 1)
+    cx, cy, cz = center
+    for i in range(n):
+        t = i / (n - 1)
+        a = 2 * math.pi * turns * t
+        sp.points[i].co = (cx - length / 2 + length * t, cy + radius * math.cos(a), cz + radius * math.sin(a), 1.0)
+    ob = bpy.data.objects.new(name, cu)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.data.materials.append(mat)
+    return ob
+
+
 def add_clothespins():
     wood = simple_mat("Wood", (0.55, 0.38, 0.22), 0.55, wood=True)
     steel = simple_mat("Steel", (0.62, 0.62, 0.64), 0.32, metallic=1.0)
     for sx in (-PIN_X, PIN_X):
-        zl = LINE_Z + 0.0075 * sx * sx
+        side = "L" if sx < 0 else "R"
+        zl = line_z(sx)
         top, bot = zl + 0.024, zl - 0.048
         zc, hz = (top + bot) / 2, top - bot
         for sy in (-1, 1):
-            rounded_box(f"Pin_{'L' if sx < 0 else 'R'}_{sy}", (0.0105, 0.0048, hz),
-                        (sx, sy * 0.0052, zc), wood)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.0042, depth=0.0115,
-                                            location=(sx, 0.0, zl + 0.006),
-                                            rotation=(0.0, math.pi / 2, 0.0))
-        sp = bpy.context.active_object
-        sp.name = f"Spring_{'L' if sx < 0 else 'R'}"
-        sp.data.materials.append(steel)
-        for p in sp.data.polygons:
-            p.use_smooth = True
+            ob = rounded_box(f"Pin_{side}_{sy}", (0.0105, 0.0060, hz), (sx, sy * 0.0058, zc), wood)
+            # Backe verjuengt sich zum Greifende, Griffende leicht gespreizt
+            tp = ob.modifiers.new("Taper", "SIMPLE_DEFORM")
+            tp.deform_method = "TAPER"
+            tp.deform_axis = "Z"
+            tp.factor = 5.0               # Faktor pro Meter: unten ~82 %, oben ~118 %
+            bpy.ops.object.modifier_move_to_index(modifier="Taper", index=0)
+            ob.rotation_euler = (sy * math.radians(-1.5), 0.0, 0.0)
+        add_coil(f"Spring_{side}", (sx, 0.0, zl + 0.007), steel)
 
 
 # ----------------------------------------------------------------- wind
@@ -549,6 +686,23 @@ def add_wind():
     return w
 
 
+def add_turbulence():
+    """Raeumliche Unruhe im Wind; das Feld treibt mit dem Wind, damit sich das Muster bewegt."""
+    bpy.ops.object.effector_add(type="TURBULENCE", location=(0.0, -0.6, 0.4))
+    tb = bpy.context.active_object
+    tb.name = "Turbulence"
+    f = tb.field
+    f.strength = WIND_STRENGTH * 0.22
+    f.size = 0.35
+    f.flow = 0.5
+    f.noise = 0.0
+    f.seed = 11
+    for fr, y in ((1, -0.6), (F_END, -0.6 + 0.9 * F_END / FPS)):
+        tb.location = (0.0, y, 0.4)
+        tb.keyframe_insert("location", frame=fr)
+    return tb
+
+
 WIND_STRENGTH = float(os.environ.get("SHIRT_WIND", "120"))
 
 
@@ -561,6 +715,16 @@ def ensure_hdri():
         url = json.load(r)["hdri"]["4k"]["hdr"]["url"]
     print("[hdri] lade", url)
     urllib.request.urlretrieve(url, HDRI_PATH)
+
+
+def ensure_jersey():
+    os.makedirs(JERSEY_DIR, exist_ok=True)
+    for kind in ("diff", "nor_gl", "rough"):
+        path = os.path.join(JERSEY_DIR, f"cotton_jersey_{kind}_2k.png")
+        if not os.path.exists(path):
+            url = f"https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/cotton_jersey/cotton_jersey_{kind}_2k.png"
+            print("[jersey] lade", url)
+            urllib.request.urlretrieve(url, path)
 
 
 def setup_world():
@@ -595,7 +759,7 @@ def setup_sun(sun_az):
     d = Vector((math.cos(sun_az) * math.cos(elev), math.sin(sun_az) * math.cos(elev), math.sin(elev)))
     ld = bpy.data.lights.new("Sun", "SUN")
     ld.energy = 4.5
-    ld.color = (1.0, 0.64, 0.38)
+    ld.color = (1.0, 0.72, 0.50)
     ld.angle = math.radians(5.0)        # weiche Schatten
     ob = bpy.data.objects.new("Sun", ld)
     bpy.context.scene.collection.objects.link(ob)
@@ -624,14 +788,19 @@ def setup_camera():
     con.target = target
     con.track_axis = "TRACK_NEGATIVE_Z"
     con.up_axis = "UP_Y"
-    # langsamer Dolly-in
-    for fr, dist in ((F_START, 2.30), (F_END, 1.86)):
-        cam.location = (0.03, -dist, 0.30)
+    # langsamer Dolly-in (sanft an- und auslaufend) + minimale Unruhe eines echten Sliders
+    def nz(t, seed, freq):
+        return noise.noise(Vector((t * freq, seed, 0.37 * seed)))
+
+    for fr in range(1, F_END + 1):
+        t = fr / FPS
+        u = min(max((fr - F_START) / (F_END - F_START), 0.0), 1.0)
+        e = 0.5 - 0.5 * math.cos(math.pi * u)
+        dist = 2.30 + (1.86 - 2.30) * e
+        cam.location = (0.03 + 0.0008 * nz(t, 1.0, 0.7), -dist, 0.30 + 0.0008 * nz(t, 2.0, 0.9))
         cam.keyframe_insert("location", frame=fr)
-    for fc in cam.animation_data.action.fcurves if hasattr(cam.animation_data.action, "fcurves") else []:
-        for kp in fc.keyframe_points:
-            kp.interpolation = "SINE"
-            kp.easing = "EASE_IN_OUT"
+        target.location = (0.0012 * nz(t, 3.0, 0.5), -0.015, 0.40 + 0.0012 * nz(t, 4.0, 0.6))
+        target.keyframe_insert("location", frame=fr)
     return cam
 
 
@@ -644,6 +813,7 @@ def build():
     scn.render.resolution_x, scn.render.resolution_y = 1080, 1350
     scn.unit_settings.system = "METRIC"
 
+    ensure_jersey()
     shirt = build_shirt_mesh()
     for m in make_shirt_materials():
         shirt.data.materials.append(m)
@@ -651,6 +821,7 @@ def build():
     add_rope()
     add_clothespins()
     add_wind()
+    add_turbulence()
     setup_world()
     setup_sun(math.radians(90.0 - SUN_FROM_VIEW))
     setup_camera()
@@ -726,6 +897,7 @@ def render(args):
         t0 = time.time()
         bpy.ops.render.render(write_still=True)
         print(f"[render] Frame {args.frame} in {time.time() - t0:.1f} s -> {r.filepath}")
+        post_still(r.filepath)
         return
 
     frames_dir = os.path.join(WORK, f"frames_{args.tag}")
@@ -744,11 +916,21 @@ def render(args):
         encode(frames_dir, args.tag)
 
 
+def post_filter(grain=True):
+    """Linsen-/Film-Look: Glow nur in den Lichtern, leichte Vignette, Korn auf der Luminanz."""
+    even = "scale=trunc(iw/2)*2:trunc(ih/2)*2"          # H.264/yuv420p braucht gerade Masse
+    glow = ("split[a][b];[b]curves=all='0/0 0.62/0 1/0.85',gblur=sigma=22[g];"
+            "[a][g]blend=all_mode=screen:all_opacity=0.45")
+    chain = f"{even},{glow},vignette=angle=PI/5.5,format=yuv420p"
+    if grain:
+        chain += ",noise=c0s=7:c0f=t+u"
+    return chain
+
+
 def encode(frames_dir, tag):
     out = os.path.join(OUT, f"vvs-club-shirt_{tag}.mp4")
-    even = "scale=trunc(iw/2)*2:trunc(ih/2)*2"          # H.264/yuv420p braucht gerade Masse
-    vf = f"{even},noise=c0s=6:c0f=t+u,format=yuv420p" if tag != "preview" else f"{even},format=yuv420p"
-    cmd = ["ffmpeg", "-y", "-framerate", str(FPS), "-start_number", str(F_START),
+    vf = post_filter(grain=tag != "preview")
+    cmd = ["ffmpeg", "-y", "-v", "error", "-framerate", str(FPS), "-start_number", str(F_START),
            "-i", os.path.join(frames_dir, "f_%04d.png"),
            "-frames:v", str(F_END - F_START + 1), "-vf", vf,
            "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-profile:v", "high",
@@ -756,6 +938,13 @@ def encode(frames_dir, tag):
     print(" ".join(cmd))
     subprocess.run(cmd, check=True)
     print("[encode]", out)
+
+
+def post_still(path):
+    out = path.replace(".png", "_post.png")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-vf", post_filter(),
+                    "-frames:v", "1", "-update", "1", out], check=True)
+    print("[post]", out)
 
 
 def main():
