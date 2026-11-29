@@ -603,7 +603,7 @@ def rounded_box(name, size, loc, mat, bevel=0.0012):
     ob = bpy.context.active_object
     ob.name = name
     ob.scale = size
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     bv = ob.modifiers.new("Bevel", "BEVEL")
     bv.width = bevel
     bv.segments = 3
@@ -646,7 +646,7 @@ def add_clothespins():
             tp = ob.modifiers.new("Taper", "SIMPLE_DEFORM")
             tp.deform_method = "TAPER"
             tp.deform_axis = "Z"
-            tp.factor = 5.0               # Faktor pro Meter: unten ~82 %, oben ~118 %
+            tp.factor = 0.35              # Backe zum Greifende verjuengt
             bpy.ops.object.modifier_move_to_index(modifier="Taper", index=0)
             ob.rotation_euler = (sy * math.radians(-1.5), 0.0, 0.0)
         add_coil(f"Spring_{side}", (sx, 0.0, zl + 0.007), steel)
@@ -923,7 +923,7 @@ def post_filter(grain=True):
             "[a][g]blend=all_mode=screen:all_opacity=0.45")
     chain = f"{even},{glow},vignette=angle=PI/5.5,format=yuv420p"
     if grain:
-        chain += ",noise=c0s=7:c0f=t+u"
+        chain += ",noise=c0s=5:c0f=t+u"
     return chain
 
 
