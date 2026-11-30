@@ -61,12 +61,12 @@ LINE_Z = 0.7575
 WATER_Z = -2.4                   # Meeresspiegel (Terrasse/Steg ueber dem Wasser)
 
 # HDRI: Sonne liegt bei u=0.60, v=0.52 (3 Grad ueber Horizont).
-# Kamera schaut auf u=0.40, HDRI-Sonne steht 72 Grad rechts, hinter dem Shirt.
+# Kamera schaut auf u=0.47, die HDRI-Sonne steht 25 Grad rechts davon knapp ausserhalb des Bildes (Gegenlicht, Glitzern).
 # Die Sonnenlampe sitzt genau dort: Gegenlicht von der Seite, Kanten leuchten, Falten bekommen Relief.
-SUN_FROM_VIEW = 72.0
-SUN_ELEV = 6.0
+SUN_FROM_VIEW = 95.0            # Streiflicht von rechts, knapp vor der Shirtebene
+SUN_ELEV = 7.0
 HDRI_SUN_U = 0.60
-HDRI_VIEW_U = 0.40
+HDRI_VIEW_U = 0.47              # Blick Richtung Sonnenseite: goldener Himmel hinter dem Shirt
 
 
 # ----------------------------------------------------------------- helpers
@@ -900,7 +900,7 @@ def setup_sun(sun_az):
     elev = math.radians(SUN_ELEV)
     d = Vector((math.cos(sun_az) * math.cos(elev), math.sin(sun_az) * math.cos(elev), math.sin(elev)))
     ld = bpy.data.lights.new("Sun", "SUN")
-    ld.energy = 4.5
+    ld.energy = 6.5
     ld.color = (1.0, 0.72, 0.50)
     ld.angle = math.radians(5.0)        # weiche Schatten
     ob = bpy.data.objects.new("Sun", ld)
@@ -995,7 +995,12 @@ def color_management(scn):
             break
         except TypeError:
             pass
-    vs.exposure = 0.0
+    vs.exposure = 0.15
+    # Kamera-Weissabgleich auf "Schatten" (~8000 K): warmes Abendlicht wie aus einer echten Kamera
+    if hasattr(vs, "use_white_balance"):
+        vs.use_white_balance = True
+        vs.white_balance_temperature = 8200
+        vs.white_balance_tint = 6
 
 
 def render(args):
@@ -1066,14 +1071,15 @@ def post_filter(grain=True):
     """Linsen-/Film-Look: Glow nur in den Lichtern, leichte Vignette, Korn auf der Luminanz."""
     even = "scale=trunc(iw/2)*2:trunc(ih/2)*2"          # H.264/yuv420p braucht gerade Masse
     # Objektiv: leichte Verzeichnung, Farbsaeume zum Rand hin (R/G/B unterschiedlich stark verzeichnet)
-    lens = ("format=gbrp,split=3[r0][g0][b0];"
-            "[r0]extractplanes=r,lenscorrection=k1=-0.022:i=bilinear[r];"
-            "[g0]extractplanes=g,lenscorrection=k1=-0.026:i=bilinear[g];"
-            "[b0]extractplanes=b,lenscorrection=k1=-0.030:i=bilinear[b];"
-            "[g][b][r]mergeplanes=0x001020:gbrp,format=rgb24")
-    glow = ("split[a][b];[b]curves=all='0/0 0.62/0 1/0.85',gblur=sigma=22[g];"
-            "[a][g]blend=all_mode=screen:all_opacity=0.45")
-    chain = f"{even},{lens},{glow},vignette=angle=PI/5.5,format=yuv420p"
+    lens = ("format=gbrp,split=3[lr0][lg0][lb0];"
+            "[lr0]extractplanes=r,lenscorrection=k1=-0.022:i=bilinear[lr];"
+            "[lg0]extractplanes=g,lenscorrection=k1=-0.026:i=bilinear[lg];"
+            "[lb0]extractplanes=b,lenscorrection=k1=-0.030:i=bilinear[lb];"
+            "[lg][lb][lr]mergeplanes=0x001020:gbrp")
+    # Glow strikt in RGB mischen (screen auf YUV-Chroma verschiebt die Farben nach Magenta)
+    glow = ("format=gbrp,split[a][b];[b]curves=all='0/0 0.62/0 1/0.85',gblur=sigma=22,format=gbrp[gl];"
+            "[a][gl]blend=all_mode=screen:all_opacity=0.45,format=gbrp")
+    chain = f"{even},{lens},{glow},format=yuv420p,vignette=angle=PI/5.5"
     if grain:
         chain += ",noise=c0s=5:c0f=t+u"
     return chain
@@ -1099,10 +1105,58 @@ def post_still(path):
     print("[post]", out)
 
 
+def export_pc2():
+    """Gebackene Stoffbewegung als PC2-Vertexcache schreiben und Cloth durch Mesh-Cache ersetzen.
+    Spart beim Rendern ~6 GB (Cloth-Solver und Self-Collision werden nicht mehr aufgebaut)."""
+    import struct
+    import numpy as np
+    scn = bpy.context.scene
+    sh = bpy.data.objects["Shirt"]
+    keep = {m.name: (m.show_viewport, m.show_render) for m in sh.modifiers}
+    for m in sh.modifiers:
+        if m.type in ("SUBSURF", "SOLIDIFY"):
+            m.show_viewport = False
+    n = len(sh.data.vertices)
+    path = os.path.join(WORK, "shirt.pc2")
+    frames = range(1, F_END + 1)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<12siiffi", b"POINTCACHE2\0", 1, n, 1.0, 1.0, len(frames)))
+        for fr in frames:
+            scn.frame_set(fr)
+            ev = sh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            me = ev.to_mesh()
+            assert len(me.vertices) == n
+            co = np.empty(n * 3, dtype=np.float32)
+            me.vertices.foreach_get("co", co)
+            ev.to_mesh_clear()
+            f.write(co.tobytes())
+            if fr % 50 == 0:
+                print(f"[pc2] Frame {fr}")
+    for m in list(sh.modifiers):
+        if m.type in ("CLOTH", "HOOK"):
+            sh.modifiers.remove(m)
+    for name, (v, r) in keep.items():
+        if name in sh.modifiers:
+            sh.modifiers[name].show_viewport, sh.modifiers[name].show_render = v, r
+    mc = sh.modifiers.new("ClothCache", "MESH_CACHE")
+    mc.cache_format = "PC2"
+    mc.filepath = path
+    mc.frame_start = 1.0
+    mc.interpolation = "LINEAR"
+    bpy.ops.object.select_all(action="DESELECT")
+    with bpy.context.temp_override(object=sh, active_object=sh):
+        bpy.ops.object.modifier_move_to_index(modifier="ClothCache", index=0)
+    for o in [o for o in bpy.data.objects if o.name.startswith("PinHook_")]:
+        bpy.data.objects.remove(o)
+    out = os.path.join(WORK, "shirt_render.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=out)
+    print("[pc2]", path, "->", out)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["build", "materials", "render", "encode"])
+    ap.add_argument("stage", choices=["build", "materials", "render", "encode", "pc2", "relight"])
     ap.add_argument("--engine", default="cycles", choices=["cycles", "eevee"])
     ap.add_argument("--frame", type=int, default=0)
     ap.add_argument("--start", type=int, default=0)
@@ -1126,6 +1180,16 @@ def main():
             bpy.data.materials.remove(m)
         bpy.ops.wm.save_mainfile()
         print("[materials] neu aufgebaut")
+    elif a.stage == "relight":
+        for name in ("Sun",):
+            if name in bpy.data.objects:
+                bpy.data.objects.remove(bpy.data.objects[name])
+        setup_sun(math.radians(90.0 - SUN_FROM_VIEW))
+        setup_world()
+        bpy.ops.wm.save_mainfile()
+        print("[relight] fertig")
+    elif a.stage == "pc2":
+        export_pc2()
     elif a.stage == "render":
         render(a)
     else:
