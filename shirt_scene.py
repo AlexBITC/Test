@@ -390,6 +390,7 @@ def setup_cloth(ob):
     sub = ob.modifiers.new("Subsurf", "SUBSURF")
     sub.levels = 1
     sub.render_levels = 2
+    sub.use_limit_surface = False   # Limit-Surface kostet hier ~6 GB RAM, optisch kein Unterschied
     sol = ob.modifiers.new("Solidify", "SOLIDIFY")
     sol.thickness = 0.0034
     sol.vertex_group = "band"
