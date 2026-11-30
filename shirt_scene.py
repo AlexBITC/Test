@@ -21,6 +21,7 @@ import time
 import urllib.request
 
 import bmesh
+sys.stdout.reconfigure(line_buffering=True)
 import bpy
 from mathutils import Vector, geometry, noise
 
@@ -36,7 +37,7 @@ SETTLE = 60                      # Vorlauf, damit der Stoff zur Ruhe kommt
 F_START, F_END = SETTLE + 1, SETTLE + 8 * FPS   # 61..300 = 240 Frames = 8 s
 
 # Schnitt (Meter). Z=0 Saum, X nach rechts, Kamera bei -Y schaut auf den Ruecken.
-H = 0.009                        # Kantenlaenge Simulationsnetz (feiner -> mehr Faltenwurf)
+H = 0.0065                       # Kantenlaenge Simulationsnetz (feiner -> mehr Faltenwurf)
 HALF_W = 0.30                    # Brustbreite 60 cm (oversized)
 HPS = (0.10, 0.762)              # hoechster Schulterpunkt
 SHOULDER = (0.33, 0.750)         # tiefe Schulternaht (drop shoulder)
@@ -53,14 +54,17 @@ BAND_W = 0.022                   # umgenaehter Saum / Bündchen / Kragenrippe
 PRINT_W = 0.40                   # Druckbreite 40 cm
 PRINT_TOP_BELOW_NECK = 0.135
 
-PIN_X = 0.25                     # Klammern nahe der Schulternaht
+PIN_X = 0.25                     # Klammerposition im Schnitt (Ruheform)
+PIN_PULL = 0.024                 # Klammern sitzen naeher zusammen -> Stoff haengt durch, Zugfalten
+PIN_X_HANG = PIN_X - PIN_PULL
 LINE_Z = 0.7575
+WATER_Z = -2.4                   # Meeresspiegel (Terrasse/Steg ueber dem Wasser)
 
 # HDRI: Sonne liegt bei u=0.60, v=0.52 (3 Grad ueber Horizont).
-# Kamera schaut auf u=0.40 (offenes Wasser), HDRI-Sonne 72 Grad rechts hinten (Gluehen am Bildrand).
-# Die Sonnenlampe kommt von rechts vorn (SUN_FROM_VIEW), damit Streiflicht den Ruecken trifft.
-SUN_FROM_VIEW = 125.0
-SUN_ELEV = 10.0
+# Kamera schaut auf u=0.40, HDRI-Sonne steht 72 Grad rechts, hinter dem Shirt.
+# Die Sonnenlampe sitzt genau dort: Gegenlicht von der Seite, Kanten leuchten, Falten bekommen Relief.
+SUN_FROM_VIEW = 72.0
+SUN_ELEV = 6.0
 HDRI_SUN_U = 0.60
 HDRI_VIEW_U = 0.40
 
@@ -239,9 +243,10 @@ def build_shirt_mesh():
 
     def crease(x, z):
         """Faltkanten vom Zusammenlegen (Ruheform -> der Stoff 'erinnert' sich)."""
-        a = 0.0035
+        a = 0.005
         c = a * math.exp(-((abs(x) - 0.165) / 0.008) ** 2) * (1.0 if z < 0.70 else 0.0)
         c -= 0.8 * a * math.exp(-((z - 0.37) / 0.008) ** 2) * (1.0 if abs(x) < 0.30 else 0.0)
+        c += 0.6 * a * math.exp(-((z - 0.56) / 0.007) ** 2) * (1.0 if abs(x) > 0.20 else 0.0)  # Aermel eingeschlagen
         return c
 
     bm = bmesh.new()
@@ -303,12 +308,14 @@ def build_shirt_mesh():
 
     # Pin-Gruppe: Stoff unter den beiden Klammern
     vg = ob.vertex_groups.new(name="pin")
+    side_groups = {-1: ob.vertex_groups.new(name="pinL"), 1: ob.vertex_groups.new(name="pinR")}
     for v in me.vertices:
         x, z = v.co.x, v.co.z
-        for sx in (-PIN_X, PIN_X):
-            dx = abs(x - sx)
+        for sgn in (-1, 1):
+            dx = abs(x - sgn * PIN_X)
             if dx < 0.012 and z > z_top_at(x) - 0.030:
                 vg.add([v.index], 1.0, "REPLACE")
+                side_groups[sgn].add([v.index], 1.0, "REPLACE")
     # Umgenaehte Kanten: doppelter Stoff -> steifer und dicker
     band = ob.vertex_groups.new(name="band")
     d_edge = me.attributes["d_edge"].data
@@ -332,7 +339,26 @@ def PRINT_ASPECT_HW():
     return _print_aspect
 
 
+def add_pin_hooks(ob):
+    """Klammern ziehen den Stoff waehrend des Vorlaufs zusammen: Durchhang zwischen den Klammern."""
+    for sgn, side in ((-1, "L"), (1, "R")):
+        z0 = z_top_at(PIN_X) - 0.012
+        e = bpy.data.objects.new(f"PinHook_{side}", None)
+        bpy.context.scene.collection.objects.link(e)
+        e.location = (sgn * PIN_X, 0.0, z0)
+        bpy.context.view_layer.update()
+        h = ob.modifiers.new(f"Hook_{side}", "HOOK")
+        h.object = e
+        h.vertex_group = f"pin{side}"
+        h.center = e.location
+        h.matrix_inverse = e.matrix_world.inverted()
+        for fr, x in ((3, PIN_X), (38, PIN_X_HANG)):
+            e.location = (sgn * x, 0.0, z0)
+            e.keyframe_insert("location", frame=fr)   # Bezier: weich an- und auslaufend
+
+
 def setup_cloth(ob):
+    add_pin_hooks(ob)
     m = ob.modifiers.new("Cloth", "CLOTH")
     s = m.settings
     s.quality = 10
@@ -341,9 +367,9 @@ def setup_cloth(ob):
     s.tension_stiffness = 30
     s.compression_stiffness = 30
     s.shear_stiffness = 12
-    s.bending_stiffness = 1.4
+    s.bending_stiffness = 0.9      # feineres Netz: weicher Fall, mehr Falten
     s.vertex_group_bending = "band"
-    s.bending_stiffness_max = 8.0
+    s.bending_stiffness_max = 6.0
     s.tension_damping = 8
     s.compression_damping = 8
     s.shear_damping = 8
@@ -353,7 +379,7 @@ def setup_cloth(ob):
     c = m.collision_settings
     c.use_collision = False
     c.use_self_collision = True
-    c.self_distance_min = 0.004
+    c.self_distance_min = 0.003
     c.self_friction = 5
     c.collision_quality = 3
     pc = m.point_cache
@@ -557,8 +583,26 @@ def make_shirt_materials():
             nt.links.new(ibump.outputs["Normal"], ink.inputs["Normal"])
             mixs = node(nt, "ShaderNodeMixShader", (600, 300))
             # Deckkraft folgt der Maschenstruktur: Druck sitzt im Stoff, nicht als Folie darauf
-            cover = smooth_range(nt, bw.outputs["Val"], 0.35, 0.75, 0.78, 1.0, (300, 500))
-            nt.links.new(math_node(nt, "MULTIPLY", tex.outputs["Alpha"], cover, (450, 450)), mixs.inputs["Fac"])
+            cover = smooth_range(nt, bw.outputs["Val"], 0.35, 0.75, 0.72, 1.0, (300, 500))
+            # Siebdruck: feine Risse in der Farbschicht, nur stellenweise (vom Tragen/Waschen)
+            vor = node(nt, "ShaderNodeTexVoronoi", (-1000, 1150), feature="DISTANCE_TO_EDGE")
+            vor.inputs["Scale"].default_value = 34.0           # Zellen ~8 mm
+            set_in(vor, "Randomness", 0.9)
+            nt.links.new(uvf.outputs["UV"], vor.inputs["Vector"])
+            crack = smooth_range(nt, vor.outputs["Distance"], 0.0, 0.045, 1.0, 0.0, (-800, 1150))
+            patch_n = node(nt, "ShaderNodeTexNoise", (-1000, 1350))
+            patch_n.inputs["Scale"].default_value = 3.0
+            patch_n.inputs["Detail"].default_value = 3.0
+            nt.links.new(uvf.outputs["UV"], patch_n.inputs["Vector"])
+            patch = smooth_range(nt, patch_n.outputs["Fac"], 0.48, 0.66, 0.0, 0.8, (-800, 1350))
+            keep = math_node(nt, "SUBTRACT", 1.0, math_node(nt, "MULTIPLY", crack, patch, (-600, 1250)), (-450, 1250))
+            # Farbschicht unterschiedlich dick -> Deckkraft schwankt leicht
+            thick_n = node(nt, "ShaderNodeTexNoise", (-1000, 1550))
+            thick_n.inputs["Scale"].default_value = 18.0
+            nt.links.new(uvf.outputs["UV"], thick_n.inputs["Vector"])
+            thick = smooth_range(nt, thick_n.outputs["Fac"], 0.3, 0.7, 0.86, 1.0, (-800, 1550))
+            cov = math_node(nt, "MULTIPLY", cover, math_node(nt, "MULTIPLY", keep, thick, (-300, 1300)), (400, 600))
+            nt.links.new(math_node(nt, "MULTIPLY", tex.outputs["Alpha"], cov, (450, 450)), mixs.inputs["Fac"])
             nt.links.new(base.outputs["BSDF"], mixs.inputs[1])
             nt.links.new(ink.outputs["BSDF"], mixs.inputs[2])
             nt.links.new(mixs.outputs["Shader"], outn.inputs["Surface"])
@@ -658,7 +702,7 @@ def add_coil(name, center, mat, radius=0.0036, wire=0.00055, length=0.0118, turn
 def add_clothespins():
     wood = simple_mat("Wood", (0.55, 0.38, 0.22), 0.55, wood=True)
     steel = simple_mat("Steel", (0.62, 0.62, 0.64), 0.32, metallic=1.0)
-    for sx in (-PIN_X, PIN_X):
+    for sx in (-PIN_X_HANG, PIN_X_HANG):
         side = "L" if sx < 0 else "R"
         zl = line_z(sx)
         top, bot = zl + 0.024, zl - 0.048
@@ -727,6 +771,81 @@ def add_turbulence():
 
 
 WIND_STRENGTH = float(os.environ.get("SHIRT_WIND", "120"))
+
+
+# ----------------------------------------------------------------- sea
+def add_sea():
+    """Bewegtes Meer bis zum Horizont: Duenung + Kabbelwellen als animierte Normalen (Hintergrund ist unscharf)."""
+    R = 3000.0
+    me = bpy.data.meshes.new("Sea")
+    me.from_pydata([(-R, 0.5, WATER_Z), (R, 0.5, WATER_Z), (R, R, WATER_Z), (-R, R, WATER_Z)], [], [(0, 1, 2, 3)])
+    ob = bpy.data.objects.new("Sea", me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.visible_shadow = False
+    m = bpy.data.materials.new("Sea")
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = node(nt, "ShaderNodeOutputMaterial", (900, 0))
+    bsdf = node(nt, "ShaderNodeBsdfPrincipled", (500, 0))
+    set_in(bsdf, "Base Color", (0.006, 0.020, 0.026, 1.0))
+    set_in(bsdf, "Roughness", 0.06)
+    set_in(bsdf, "IOR", 1.333)
+    geo = node(nt, "ShaderNodeNewGeometry", (-1200, 0))
+
+    def mapped(scale, loc):
+        mp = node(nt, "ShaderNodeMapping", loc)
+        mp.inputs["Scale"].default_value = scale
+        nt.links.new(geo.outputs["Position"], mp.inputs["Vector"])
+        return mp.outputs["Vector"]
+
+    secs = (F_END - 1) / FPS
+    # Duenung: lange Wellenkaemme parallel zum Horizont, laufen auf die Kueste zu
+    swell = node(nt, "ShaderNodeTexWave", (-700, 200), wave_type="BANDS", bands_direction="Y")
+    swell.inputs["Scale"].default_value = 0.09            # ~3.5 m Wellenlaenge
+    set_in(swell, "Distortion", 3.0)
+    set_in(swell, "Detail", 2.0)
+    set_in(swell, "Detail Scale", 0.6)
+    nt.links.new(mapped((0.35, 1.0, 1.0), (-950, 200)), swell.inputs["Vector"])
+    # Kabbelung: 4D-Rauschen, in X gestreckt, Zeit ueber W
+    chop = node(nt, "ShaderNodeTexNoise", (-700, -150), noise_dimensions="4D")
+    chop.inputs["Scale"].default_value = 1.1
+    chop.inputs["Detail"].default_value = 10.0
+    chop.inputs["Roughness"].default_value = 0.62
+    nt.links.new(mapped((0.45, 1.3, 1.0), (-950, -150)), chop.inputs["Vector"])
+    fine = node(nt, "ShaderNodeTexNoise", (-700, -450), noise_dimensions="4D")
+    fine.inputs["Scale"].default_value = 5.0
+    fine.inputs["Detail"].default_value = 6.0
+    nt.links.new(mapped((0.6, 1.4, 1.0), (-950, -450)), fine.inputs["Vector"])
+    for sock, v0, v1 in ((swell.inputs["Phase Offset"], 0.0, -2 * math.pi * 0.16 * secs),
+                         (chop.inputs["W"], 0.0, 0.32 * secs),
+                         (fine.inputs["W"], 0.0, 0.9 * secs)):
+        for fr, v in ((1, v0), (F_END, v1)):
+            sock.default_value = v
+            sock.keyframe_insert("default_value", frame=fr)
+    h = math_node(nt, "MULTIPLY", swell.outputs["Fac"], 0.55, (-400, 200))
+    h = math_node(nt, "ADD", h, math_node(nt, "MULTIPLY", chop.outputs["Fac"], 0.9, (-400, -150)), (-250, 0))
+    h = math_node(nt, "ADD", h, math_node(nt, "MULTIPLY", fine.outputs["Fac"], 0.25, (-400, -450)), (-100, -100))
+    bump = node(nt, "ShaderNodeBump", (200, -150))
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = 0.12
+    nt.links.new(h, bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    me.materials.append(m)
+    # Wellen linear durchlaufen lassen (kein Abbremsen am Anfang/Ende)
+    try:
+        for fc in m.node_tree.animation_data.action.fcurves:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+    except AttributeError:
+        for layer in m.node_tree.animation_data.action.layers:
+            for strip in layer.strips:
+                for cb in strip.channelbags:
+                    for fc in cb.fcurves:
+                        for kp in fc.keyframe_points:
+                            kp.interpolation = "LINEAR"
+    return ob
 
 
 # ----------------------------------------------------------------- world, light, camera
@@ -820,9 +939,12 @@ def setup_camera():
         u = min(max((fr - F_START) / (F_END - F_START), 0.0), 1.0)
         e = 0.5 - 0.5 * math.cos(math.pi * u)
         dist = 2.30 + (1.86 - 2.30) * e
-        cam.location = (0.03 + 0.0008 * nz(t, 1.0, 0.7), -dist, 0.30 + 0.0008 * nz(t, 2.0, 0.9))
+        # Gimbal: langsames "Atmen" (Millimeter) plus feines Zittern
+        cam.location = (0.03 + 0.0024 * nz(t, 1.0, 0.33) + 0.0004 * nz(t, 5.0, 2.1),
+                        -dist + 0.0015 * nz(t, 6.0, 0.25),
+                        0.30 + 0.0020 * nz(t, 2.0, 0.41) + 0.0004 * nz(t, 7.0, 2.4))
         cam.keyframe_insert("location", frame=fr)
-        target.location = (0.0012 * nz(t, 3.0, 0.5), -0.015, 0.40 + 0.0012 * nz(t, 4.0, 0.6))
+        target.location = (0.0035 * nz(t, 3.0, 0.29), -0.015, 0.40 + 0.0030 * nz(t, 4.0, 0.37))
         target.keyframe_insert("location", frame=fr)
     return cam
 
@@ -845,6 +967,7 @@ def build():
     add_clothespins()
     add_wind()
     add_turbulence()
+    add_sea()
     setup_world()
     setup_sun(math.radians(90.0 - SUN_FROM_VIEW))
     setup_camera()
@@ -942,9 +1065,15 @@ def render(args):
 def post_filter(grain=True):
     """Linsen-/Film-Look: Glow nur in den Lichtern, leichte Vignette, Korn auf der Luminanz."""
     even = "scale=trunc(iw/2)*2:trunc(ih/2)*2"          # H.264/yuv420p braucht gerade Masse
+    # Objektiv: leichte Verzeichnung, Farbsaeume zum Rand hin (R/G/B unterschiedlich stark verzeichnet)
+    lens = ("format=gbrp,split=3[r0][g0][b0];"
+            "[r0]extractplanes=r,lenscorrection=k1=-0.022:i=bilinear[r];"
+            "[g0]extractplanes=g,lenscorrection=k1=-0.026:i=bilinear[g];"
+            "[b0]extractplanes=b,lenscorrection=k1=-0.030:i=bilinear[b];"
+            "[g][b][r]mergeplanes=0x001020:gbrp,format=rgb24")
     glow = ("split[a][b];[b]curves=all='0/0 0.62/0 1/0.85',gblur=sigma=22[g];"
             "[a][g]blend=all_mode=screen:all_opacity=0.45")
-    chain = f"{even},{glow},vignette=angle=PI/5.5,format=yuv420p"
+    chain = f"{even},{lens},{glow},vignette=angle=PI/5.5,format=yuv420p"
     if grain:
         chain += ",noise=c0s=5:c0f=t+u"
     return chain
