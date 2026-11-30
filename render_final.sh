@@ -8,5 +8,5 @@ FRAMES=output/work/frames_final
 mkdir -p "$FRAMES"
 # Platzhalter abgebrochener Frames (leere Dateien) entfernen, damit sie neu gerendert werden
 find "$FRAMES" -name 'f_*.png' -size 0 -delete
-exec "$BLENDER" -b output/work/shirt.blend -P shirt_scene.py -- \
+exec "$BLENDER" -b output/work/shirt_render.blend -P shirt_scene.py -- \
   render --engine cycles --pct 100 --samples "${SAMPLES:-64}" --tag final
