@@ -1,6 +1,6 @@
 {
  "stimme": "elevenlabs",
- "hinweis": "Vorlage im v3-Format (stimme kalle_jung, schluesselwort, kalle_pos, elemente, Kapitel-Labels) auf Engine 2.5 übertragen: nur Kalle (Brian), Schlüsselwort = highlight, Kapitel null = Kapitel läuft weiter, Bausteine als 3D-Elemente in der Schärfeebene (Regie). Ziel 35–50 s: keine Haltezeiten, Wortpausen gekappt.",
+ "hinweis": "Vorlage im v3-Format (stimme kalle_jung, schluesselwort, kalle_pos, elemente, Kapitel-Labels) auf Engine 2.5 übertragen: nur Kalle, Schlüsselwort = highlight, Kapitel null = Kapitel läuft weiter, Bausteine als 3D-Elemente in der Schärfeebene (Regie). Ziel 35–50 s: keine Haltezeiten, Wortpausen gekappt. Stimme: Kalle = ElevenLabs 'Liam' (TX3LPaxmHKxFdv7VOQHJ, jung, energisch; Casting gegen Brian, Charlie, Callum, Leo: größte Spannweite der Satzmelodie, Whisper fehlerfrei). Rendern nur mit ELEVENLABS_VOICE_KALLE=TX3LPaxmHKxFdv7VOQHJ (engine/voices.json bleibt unverändert).",
  "hook_karte": {
   "text_oben": "3 Sekunden!",
   "gelb": "3 Sekunden"
