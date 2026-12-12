@@ -1,0 +1,42 @@
+{
+ "stimme": "elevenlabs",
+ "hinweis": "Vorlage im v3-Format (stimme kalle_jung, schluesselwort, kalle_pos, elemente, Kapitel-Labels) auf Engine 2.5 übertragen: nur Kalle (Brian), Schlüsselwort = highlight, Kapitel null = Kapitel läuft weiter, Bausteine als 3D-Elemente in der Schärfeebene (Regie). Ziel 35–50 s: keine Haltezeiten, Wortpausen gekappt.",
+ "hook_karte": {
+  "text_oben": "3 Sekunden!",
+  "gelb": "3 Sekunden"
+ },
+ "pausen": {
+  "1": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "2": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "3": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "4": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "5": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "6": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "7": {
+   "max": 0.22,
+   "ende_max": 0.08
+  },
+  "8": {
+   "max": 0.22,
+   "ende_max": 0.08
+  }
+ }
+}

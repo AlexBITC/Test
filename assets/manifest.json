@@ -555,6 +555,46 @@
    "datei": "assets/screens/laden_platzt.py",
    "funktion": "_slot",
    "beschreibung": "Zähler wie ein Spielautomat (fünf Walzen rollen aus bis 50.000 'Aufrufe') auf dem Laptop-Display, dazu Zahl als Overlay-Label in der Regie"
+  },
+  "hook_zahl": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "zahl",
+   "beschreibung": "Große Zahl auf dunkler Scheibe mit türkisem Ring (Baustein 'zahl'), bildfest in der Schärfeebene"
+  },
+  "hook_badge_rot": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "badge_rot",
+   "beschreibung": "Rotes Schild mit weißem Rand (Baustein 'badge_rot')"
+  },
+  "hook_sticker_gelb": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "sticker_gelb",
+   "beschreibung": "Gelber Sticker, leicht schräg, bricht lange Texte zweizeilig um"
+  },
+  "hook_banner_blau": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "banner_blau",
+   "beschreibung": "Blaues Banner mit Pfeilspitze (Baustein 'banner_blau')"
+  },
+  "hook_ring": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "ring + ring_fuellen",
+   "beschreibung": "Fortschrittsring rot/grün mit Prozentzahl, Segmente füllen sich bis zum Wert"
+  },
+  "hook_kreuz_rot": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "kreuz_rot + kreuz_auf",
+   "beschreibung": "Rotes Kreuz im Kreis mit Schild, knallt mit Wackeln herein"
+  },
+  "hook_haken_gruen": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "haken_gruen + haken_auf",
+   "beschreibung": "Grüner Haken im Kreis mit Schild"
+  },
+  "hook_handy": {
+   "datei": "assets/props/hook_drei_sekunden.py",
+   "funktion": "handy + gruppe",
+   "beschreibung": "Hochkant-Handy ohne Logo mit Kopfzeile und kleiner Testgruppe, die weggewischt wird"
   }
  },
  "bildschirme": {
@@ -653,6 +693,12 @@
     "spielautomat_50000",
     "50000_aufrufe",
     "haken_mehl_bestellt"
+   ]
+  },
+  "hook-drei-sekunden": {
+   "datei": "assets/screens/hook_drei_sekunden.py",
+   "inhalte": [
+    "abspielsymbol_fortschritt"
    ]
   }
  }

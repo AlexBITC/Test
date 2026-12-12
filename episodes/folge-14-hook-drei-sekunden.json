@@ -1,0 +1,222 @@
+{
+  "folge": 14,
+  "slug": "hook-drei-sekunden",
+  "titel": "Drei Sekunden entscheiden",
+  "hook": "3 Sekunden!",
+  "begriff": "Hook",
+  "kapitel": [
+    "DER HOOK",
+    "DAS PROBLEM",
+    "SO GEHT'S",
+    "DER AHA"
+  ],
+  "szenen": [
+    {
+      "sprecher": "kalle",
+      "text": "Drei Sekunden entscheiden über dein Video. Danach sind die meisten weg.",
+      "highlight": [
+        "Sekunden"
+      ],
+      "reaktion": "schock",
+      "set": "studio",
+      "kapitel": 0,
+      "visual": "[3D] Kalle links im Bild, Bausteine auf der anderen Seite: zahl '3' bei 'Drei'; badge_rot 'WEGGEWISCHT' bei 'weg'. Kamera: harter_zoom.",
+      "kalle_pos": "links",
+      "kamera": "harter_zoom",
+      "elemente": [
+        {
+          "typ": "zahl",
+          "text": "3",
+          "bei_wort": "Drei"
+        },
+        {
+          "typ": "badge_rot",
+          "text": "WEGGEWISCHT",
+          "bei_wort": "weg"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "Laut einer Marketing-Studie entscheiden einundsiebzig Prozent der Nutzer in diesen drei Sekunden, ob sie bleiben.",
+      "highlight": [
+        "einundsiebzig"
+      ],
+      "reaktion": "zweifel",
+      "set": "studio",
+      "kapitel": 1,
+      "visual": "[3D] Kalle rechts im Bild, Bausteine auf der anderen Seite: sticker_gelb 'STUDIE'; ring '71 %' bei 'einundsiebzig' (rot). Kamera: push_in.",
+      "kalle_pos": "rechts",
+      "kamera": "push_in",
+      "elemente": [
+        {
+          "typ": "sticker_gelb",
+          "text": "STUDIE"
+        },
+        {
+          "typ": "ring",
+          "text": "71 %",
+          "farbe": "rot",
+          "bei_wort": "einundsiebzig"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "TikTok zeigt jedes Video erst einer kleinen Testgruppe. Wischt die weg, kommt kaum jemand dazu.",
+      "highlight": [
+        "Testgruppe"
+      ],
+      "reaktion": "neutral",
+      "set": "studio",
+      "kapitel": 1,
+      "visual": "[3D] Kalle links im Bild, Bausteine auf der anderen Seite: handy 'Testgruppe' bei 'Testgruppe'; kreuz_rot 'KAUM REICHWEITE' bei 'kaum'. Kamera: schwenk.",
+      "kalle_pos": "links",
+      "kamera": "schwenk",
+      "elemente": [
+        {
+          "typ": "handy",
+          "text": "",
+          "inhalt": "Testgruppe",
+          "bei_wort": "Testgruppe"
+        },
+        {
+          "typ": "kreuz_rot",
+          "text": "KAUM REICHWEITE",
+          "bei_wort": "kaum"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "Eine Hook hat vier Teile: was du sagst, der Text im Bild, das erste Bild und der Ton.",
+      "highlight": [
+        "vier"
+      ],
+      "reaktion": "staunen",
+      "set": "studio",
+      "kapitel": 2,
+      "visual": "[3D] Kalle rechts im Bild, Bausteine auf der anderen Seite: zahl '4' bei 'vier'; sticker_gelb 'WORT + TEXT' bei 'Text'; sticker_gelb 'BILD + TON' bei 'Ton'. Kamera: rueckfahrt.",
+      "kalle_pos": "rechts",
+      "kamera": "rueckfahrt",
+      "elemente": [
+        {
+          "typ": "zahl",
+          "text": "4",
+          "bei_wort": "vier"
+        },
+        {
+          "typ": "sticker_gelb",
+          "text": "WORT + TEXT",
+          "bei_wort": "Text"
+        },
+        {
+          "typ": "sticker_gelb",
+          "text": "BILD + TON",
+          "bei_wort": "Ton"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "Schritt eins: Sag sofort, worum es geht. Laut TikTok machen das über dreiundsechzig Prozent der Werbevideos mit den meisten Klicks.",
+      "highlight": [
+        "sofort"
+      ],
+      "reaktion": "neutral",
+      "set": "studio",
+      "kapitel": 2,
+      "visual": "[3D] Kalle links im Bild, Bausteine auf der anderen Seite: banner_blau 'SCHRITT 1' bei 'eins'; ring '63 %' bei 'dreiundsechzig' (gruen). Kamera: push_in.",
+      "kalle_pos": "links",
+      "kamera": "push_in",
+      "elemente": [
+        {
+          "typ": "banner_blau",
+          "text": "SCHRITT 1",
+          "bei_wort": "eins"
+        },
+        {
+          "typ": "ring",
+          "text": "63 %",
+          "farbe": "gruen",
+          "bei_wort": "dreiundsechzig"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "Schritt zwei: eine Zahl oder ein Widerspruch. Schritt drei: Bewegung im allerersten Bild.",
+      "highlight": [
+        "Widerspruch"
+      ],
+      "reaktion": "neutral",
+      "set": "studio",
+      "kapitel": 2,
+      "visual": "[3D] Kalle rechts im Bild, Bausteine auf der anderen Seite: banner_blau 'SCHRITT 2' bei 'zwei'; sticker_gelb 'ZAHL ODER WIDERSPRUCH' bei 'Zahl'; badge_rot 'BEWEGUNG' bei 'Bewegung'. Kamera: schwenk.",
+      "kalle_pos": "rechts",
+      "kamera": "schwenk",
+      "elemente": [
+        {
+          "typ": "banner_blau",
+          "text": "SCHRITT 2",
+          "bei_wort": "zwei"
+        },
+        {
+          "typ": "sticker_gelb",
+          "text": "ZAHL ODER WIDERSPRUCH",
+          "bei_wort": "Zahl"
+        },
+        {
+          "typ": "badge_rot",
+          "text": "BEWEGUNG",
+          "bei_wort": "Bewegung"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "Die Hook ist kein Intro. Diese drei Sekunden sind dein wichtigster Teil.",
+      "highlight": [
+        "Intro"
+      ],
+      "reaktion": "jubel",
+      "set": "studio",
+      "kapitel": 3,
+      "visual": "[3D] Kalle links im Bild, Bausteine auf der anderen Seite: zahl '3' bei 'drei'; haken_gruen 'HOOK ZUERST' bei 'wichtigster'. Kamera: zoom_gesicht.",
+      "kalle_pos": "links",
+      "kamera": "zoom_gesicht",
+      "elemente": [
+        {
+          "typ": "zahl",
+          "text": "3",
+          "bei_wort": "drei"
+        },
+        {
+          "typ": "haken_gruen",
+          "text": "HOOK ZUERST",
+          "bei_wort": "wichtigster"
+        }
+      ]
+    },
+    {
+      "sprecher": "kalle",
+      "text": "Und genau deshalb bist du noch da – nach drei Sekunden.",
+      "highlight": [
+        "drei"
+      ],
+      "reaktion": "staunen",
+      "set": "studio",
+      "kapitel": 3,
+      "visual": "[3D] Kalle links im Bild, Bausteine auf der anderen Seite: zahl '3' bei 'drei'. Kamera: push_in.",
+      "kalle_pos": "links",
+      "kamera": "push_in",
+      "elemente": [
+        {
+          "typ": "zahl",
+          "text": "3",
+          "bei_wort": "drei"
+        }
+      ]
+    }
+  ]
+}
